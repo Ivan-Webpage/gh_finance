@@ -5,6 +5,7 @@ import { Router } from '@angular/router';
 import { ApiService } from '../../services/api.service';
 import { DailyRevenueReport, MonthlyRevenueResponse, LedgerEntry } from '../../models/financial.model';
 import { Chart } from 'chart.js/auto';
+import { isRegularClosedDay } from '../../utils/regular-closure';
 
 interface DailyReportRow {
   day: number;
@@ -343,10 +344,8 @@ export class DailyRevenueComponent {
   isClosedDay(dateString: string, hasAmount: boolean): boolean {
     if (hasAmount) return false; // 有營收記錄則不視為公休日
     if (!dateString) return false;
-    const dateObj = new Date(dateString);
-    if (isNaN(dateObj.getTime())) return false;
-    // 判斷是否為週一（通常為公休日）
-    return dateObj.getDay() === 1;
+    // 固定公休日：2026-11-30 以前週一、2026-12-01 起週日
+    return isRegularClosedDay(dateString);
   }
 
   private createChart(chartRef: ElementRef): void {
@@ -354,8 +353,7 @@ export class DailyRevenueComponent {
     const summary = this.summary();
     const labels = data.map(d => d.day);
     const revenueData = data.map(d => d.totalDailyRevenue);
-    const isMonday = (dateStr: string): boolean => new Date(dateStr).getDay() === 1;
-    const pointColors = data.map(d => (isMonday(d.date) ? '#dc2626' : '#4f46e5'));
+    const pointColors = data.map(d => (isRegularClosedDay(d.date) ? '#dc2626' : '#4f46e5'));
 
     const datasets = [
       {

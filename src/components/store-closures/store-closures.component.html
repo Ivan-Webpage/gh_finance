@@ -1,7 +1,7 @@
 <div class="space-y-6">
   <div>
     <h1 class="text-3xl font-bold text-gray-900">特殊公休日</h1>
-    <p class="text-sm text-gray-500 mt-1">每週一固定公休不需要登記，這裡只記錄其他日子的臨時／特殊公休。資料會同步顯示在 LINE@ 訂位日曆。</p>
+    <p class="text-sm text-gray-500 mt-1">每週固定公休（2026/12/1 起為每週日，之前為每週一）不需要登記，這裡只記錄其他日子的臨時／特殊公休。資料會同步顯示在 LINE@ 訂位日曆。</p>
   </div>
 
   <div class="bg-white p-6 rounded-xl shadow-md">
@@ -32,8 +32,8 @@
         <span>{{ isSaving() ? '儲存中...' : '新增' }}</span>
       </button>
     </div>
-    @if (isNewDateMonday()) {
-      <p class="text-sm text-amber-600 mt-2">這天是星期一，本來就是固定公休，通常不需要另外登記。</p>
+    @if (isNewDateRegularClosed()) {
+      <p class="text-sm text-amber-600 mt-2">這天是{{ newDateRegularClosedLabel() }}，本來就是固定公休，通常不需要另外登記。</p>
     }
   </div>
 

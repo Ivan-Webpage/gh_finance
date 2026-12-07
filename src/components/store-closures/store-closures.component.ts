@@ -2,9 +2,10 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal, CUSTOM_EL
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ApiService, StoreClosureEntry } from '../../services/api.service';
+import { isRegularClosedDay, regularClosedWeekdayLabel } from '../../utils/regular-closure';
 
-// 特殊公休日（非星期一）管理。每週一固定公休不需要登記，
-// LINE@ 訂位日曆 API（/api/public/booking-calendar）會自動把週一標成公休。
+// 特殊公休日管理。每週固定公休（2026-11-30 以前週一、2026-12-01 起週日）不需要登記，
+// LINE@ 訂位日曆 API（/api/public/booking-calendar）會自動標成公休。
 @Component({
   selector: 'app-store-closures',
   templateUrl: './store-closures.component.html',
@@ -33,10 +34,12 @@ export class StoreClosuresComponent {
     return [...filtered].sort((a, b) => a.date.localeCompare(b.date));
   });
 
-  isNewDateMonday = computed(() => {
+  isNewDateRegularClosed = computed(() => {
     const date = this.newDate();
-    return !!date && new Date(`${date}T00:00:00`).getDay() === 1;
+    return !!date && isRegularClosedDay(date);
   });
+
+  newDateRegularClosedLabel = computed(() => regularClosedWeekdayLabel(this.newDate()));
 
   constructor() {
     this.loadClosures();
