@@ -1,6 +1,15 @@
 <div class="space-y-6">
   <div class="flex flex-wrap items-center justify-between gap-4">
     <h1 class="text-3xl font-bold text-gray-900">進貨單管理</h1>
+    <div class="flex flex-wrap items-center gap-2">
+    <button
+      type="button"
+      (click)="openAiLinkModal()"
+      class="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-indigo-700"
+    >
+      <ion-icon name="git-compare-outline" class="text-base"></ion-icon>
+      AI 自動對應商品
+    </button>
     <button
       type="button"
       (click)="openAiImportModal()"
@@ -9,6 +18,7 @@
       <ion-icon name="scan-outline" class="text-base"></ion-icon>
       掃描進貨單
     </button>
+    </div>
   </div>
 
   <div class="bg-white p-6 rounded-xl shadow-md">
@@ -631,6 +641,129 @@
             </button>
           </div>
         }
+      </div>
+    </div>
+  </div>
+}
+
+<!-- AI 自動對應商品 -->
+@if(isAiLinkModalOpen()) {
+  <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+    <div class="flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
+      <div class="flex items-center justify-between border-b p-4">
+        <h3 class="text-lg font-semibold text-gray-900">AI 自動對應商品</h3>
+        <button type="button" (click)="closeAiLinkModal()" [disabled]="aiLinkRunning() || aiLinkApplying()" class="text-gray-400 hover:text-gray-600 disabled:opacity-40">
+          <ion-icon name="close-outline" class="text-2xl"></ion-icon>
+        </button>
+      </div>
+
+      <div class="flex-1 space-y-4 overflow-y-auto p-6">
+        <div class="rounded-lg bg-indigo-50 p-3 text-sm text-indigo-900">
+          針對「存貨-酒水」「存貨-餐飲」中還沒對應商品的進貨明細，以「廠商＋品名」為一組，請 AI（Rabi DeepSeek）從同廠商的商品主檔挑出對應商品。
+          產生建議<b>不會寫入資料</b>；高信心的預設勾選，請檢查後按「套用已勾選」才會寫入。套用只寫進貨明細的對應，不會改酒水／食材成本。
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          @if(!aiLinkRunning()) {
+            <button type="button" (click)="startAiLink()" [disabled]="aiLinkApplying()" class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50">
+              {{ aiLinkSuggestions().length ? '重新產生建議' : '開始產生建議' }}
+            </button>
+          } @else {
+            <button type="button" (click)="stopAiLink()" class="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50">停止（保留已產生的建議）</button>
+          }
+          @if(aiLinkSuggestions().length) {
+            <button type="button" (click)="downloadAiLinkCsv()" class="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50">下載報表 CSV</button>
+          }
+          @if(aiLinkProgress(); as p) {
+            <span class="text-sm text-gray-600">
+              @if(aiLinkRunning()) { <ion-icon name="refresh-outline" class="animate-spin align-middle"></ion-icon> }
+              批次 {{ p.done }}/{{ p.total }}
+              @if(aiLinkTotals(); as t) {（全部 {{ t.groups }} 組品名、{{ t.items }} 筆明細）}
+            </span>
+          }
+        </div>
+
+        @if(aiLinkError()) {
+          <div class="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{{ aiLinkError() }}</div>
+        }
+        @if(aiLinkApplyResult()) {
+          <div class="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">{{ aiLinkApplyResult() }}</div>
+        }
+
+        @if(aiLinkSuggestions().length) {
+          <div class="flex flex-wrap items-center gap-2 text-sm">
+            @for(f of [
+              { v: 'all', l: '全部 ' + aiLinkStats().total },
+              { v: 'high', l: '高信心 ' + aiLinkStats().high },
+              { v: 'medium', l: '中 ' + aiLinkStats().medium },
+              { v: 'low', l: '低 ' + aiLinkStats().low },
+              { v: 'none', l: '找不到 ' + aiLinkStats().none }
+            ]; track f.v) {
+              <button type="button" (click)="aiLinkFilter.set($any(f.v))"
+                [class]="'rounded-full px-3 py-1 ' + (aiLinkFilter() === f.v ? 'bg-indigo-600 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200')">{{ f.l }}</button>
+            }
+            @if(aiLinkStats().errors) {
+              <span class="text-red-600">（{{ aiLinkStats().errors }} 組 AI 呼叫失敗，可重新產生）</span>
+            }
+            <span class="ml-auto space-x-3">
+              <button type="button" (click)="selectAiLinkVisible(true)" class="text-indigo-700 hover:underline">勾選目前列出的</button>
+              <button type="button" (click)="selectAiLinkVisible(false)" class="text-gray-600 hover:underline">取消勾選目前列出的</button>
+            </span>
+          </div>
+
+          <div class="overflow-x-auto rounded-lg border">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-gray-100 text-gray-700">
+                <tr>
+                  <th class="px-2 py-2"></th>
+                  <th class="px-2 py-2">廠商</th>
+                  <th class="px-2 py-2">發票品名</th>
+                  <th class="px-2 py-2 text-right">筆數</th>
+                  <th class="px-2 py-2 text-right">最近單價</th>
+                  <th class="px-2 py-2">AI 建議商品</th>
+                  <th class="px-2 py-2">信心</th>
+                  <th class="px-2 py-2">理由</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y">
+                @for(s of aiLinkVisible(); track s.key) {
+                  <tr [class]="s.productId === null ? 'bg-gray-50 text-gray-500' : ''">
+                    <td class="px-2 py-1.5">
+                      <input type="checkbox" [disabled]="s.productId === null"
+                        [checked]="aiLinkSelected().has(s.key)"
+                        (change)="toggleAiLinkRow(s.key, $any($event.target).checked)" />
+                    </td>
+                    <td class="px-2 py-1.5 whitespace-nowrap">{{ s.vendorName || '(無廠商)' }}<span class="ml-1 text-gray-400">{{ s.productType === 'wine' ? '酒水' : '食材' }}</span></td>
+                    <td class="px-2 py-1.5">{{ s.itemName }}@if(s.unit) {<span class="text-gray-400">／{{ s.unit }}</span>}</td>
+                    <td class="px-2 py-1.5 text-right">{{ s.itemCount }}</td>
+                    <td class="px-2 py-1.5 text-right">{{ s.lastUnitPrice ?? '-' }}</td>
+                    <td class="px-2 py-1.5">
+                      @if(s.productId !== null) {
+                        {{ s.productName }}
+                        @if(s.productVendorName && s.productVendorName !== s.vendorName) {<span class="text-amber-600">（{{ s.productVendorName }}）</span>}
+                      } @else { <span class="text-gray-400">找不到</span> }
+                    </td>
+                    <td class="px-2 py-1.5 whitespace-nowrap">
+                      <span [class]="s.confidence === 'high' ? 'text-emerald-700' : s.confidence === 'medium' ? 'text-amber-700' : 'text-red-600'">{{ aiLinkConfidenceLabel(s.confidence) }}</span>
+                    </td>
+                    <td class="px-2 py-1.5">{{ s.reason }}@if(s.error) {<span class="text-red-600">（{{ s.error }}）</span>}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </div>
+
+      <div class="flex items-center justify-between border-t p-4">
+        <span class="text-sm text-gray-600">已勾選 {{ aiLinkStats().selectedGroups }} 組（{{ aiLinkStats().selectedItems }} 筆明細）</span>
+        <div class="flex gap-2">
+          <button type="button" (click)="closeAiLinkModal()" [disabled]="aiLinkRunning() || aiLinkApplying()" class="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-50">關閉</button>
+          <button type="button" (click)="applyAiLinks()" [disabled]="aiLinkRunning() || aiLinkApplying() || aiLinkStats().selectedGroups === 0"
+            class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50">
+            {{ aiLinkApplying() ? '套用中…' : '套用已勾選' }}
+          </button>
+        </div>
       </div>
     </div>
   </div>

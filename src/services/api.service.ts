@@ -55,6 +55,8 @@ import type {
   LinePushSendResult,
   LinePushHistory,
   FinancialStatementLedgerDetails,
+  ShipmentAiLinkSuggestResult,
+  ShipmentAiLinkApplyInput,
 } from '../models/financial.model';
 
 export type { LedgerEntry, Vendor, GLAccount } from '../models/financial.model';
@@ -1625,6 +1627,16 @@ export class ApiService {
    * await this.apiService.deleteShipmentItem(123);
    * ```
    */
+  /** AI 自動對應商品：產生建議（不寫入），batch 為起始批次 */
+  suggestShipmentProductLinks(batch: number): Promise<ApiResponse<ShipmentAiLinkSuggestResult>> {
+    return firstValueFrom(this.http.post<ApiResponse<ShipmentAiLinkSuggestResult>>(`${this.baseUrl}/shipment-items/ai-link/suggest`, { batch }));
+  }
+
+  /** AI 自動對應商品：套用使用者勾選的對應 */
+  applyShipmentProductLinks(links: ShipmentAiLinkApplyInput[]): Promise<ApiResponse<{ appliedGroups: number; updatedItems: number }>> {
+    return firstValueFrom(this.http.post<ApiResponse<{ appliedGroups: number; updatedItems: number }>>(`${this.baseUrl}/shipment-items/ai-link/apply`, { links }));
+  }
+
   deleteShipmentItem(shipmentId: number): Promise<ApiResponse<any>> {
     const params = new HttpParams().set('id', shipmentId.toString());
     return firstValueFrom(this.http.delete<ApiResponse<any>>(`${this.baseUrl}/shipment-items`, { params }));

@@ -1368,3 +1368,39 @@ export interface LinePushHistory {
     adminNames: string[];
   }[];
 }
+
+/** 進貨明細 AI 自動對應商品：一組（同廠商＋類型＋品名）的建議 */
+export interface ShipmentAiLinkSuggestion {
+  key: string;
+  vendorId: number | null;
+  vendorName: string | null;
+  productType: 'wine' | 'ingredient';
+  itemName: string;
+  normalizedName: string;
+  itemCount: number;
+  unit: string | null;
+  lastUnitPrice: number | null;
+  firstDate: string;
+  lastDate: string;
+  productId: number | null;
+  productName: string | null;
+  productVendorName: string | null;
+  confidence: 'high' | 'medium' | 'low' | null;
+  reason: string;
+  error?: string;
+}
+
+export interface ShipmentAiLinkSuggestResult {
+  suggestions: ShipmentAiLinkSuggestion[];
+  nextBatch: number | null;
+  totalBatches: number;
+  totalGroups: number;
+  totalItems: number;
+}
+
+export interface ShipmentAiLinkApplyInput {
+  vendorId: number | null;
+  productType: 'wine' | 'ingredient';
+  normalizedName: string;
+  productId: number;
+}

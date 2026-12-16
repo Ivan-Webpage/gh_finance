@@ -12,6 +12,7 @@ import {
   PurchaseOrderAiPendingRow,
   WineCost,
   Ingredient,
+  ShipmentAiLinkSuggestion,
 } from '../../models/financial.model';
 
 @Component({
@@ -935,4 +936,169 @@ export class PurchaseOrdersComponent {
     return `M ${centerX} ${centerY} L ${x1} ${y1} A ${radius} ${radius} 0 ${largeArc} 1 ${x2} ${y2} Z`;
   }
 
+  // ========== AI 自動對應商品（2026-12-16） ==========
+  isAiLinkModalOpen = signal(false);
+  aiLinkRunning = signal(false);
+  aiLinkStopRequested = false;
+  aiLinkSuggestions = signal<ShipmentAiLinkSuggestion[]>([]);
+  aiLinkSelected = signal<Set<string>>(new Set());
+  aiLinkProgress = signal<{ done: number; total: number } | null>(null);
+  aiLinkTotals = signal<{ groups: number; items: number } | null>(null);
+  aiLinkError = signal<string | null>(null);
+  aiLinkApplying = signal(false);
+  aiLinkApplyResult = signal<string | null>(null);
+  aiLinkFilter = signal<'all' | 'matched' | 'high' | 'medium' | 'low' | 'none'>('all');
+
+  aiLinkStats = computed(() => {
+    const list = this.aiLinkSuggestions();
+    const count = (f: (s: ShipmentAiLinkSuggestion) => boolean) => list.filter(f).length;
+    return {
+      total: list.length,
+      high: count(s => s.confidence === 'high'),
+      medium: count(s => s.confidence === 'medium'),
+      low: count(s => s.confidence === 'low'),
+      none: count(s => s.productId === null),
+      errors: count(s => !!s.error),
+      selectedGroups: list.filter(s => this.aiLinkSelected().has(s.key)).length,
+      selectedItems: list.filter(s => this.aiLinkSelected().has(s.key)).reduce((a, s) => a + s.itemCount, 0),
+    };
+  });
+
+  aiLinkVisible = computed(() => {
+    const f = this.aiLinkFilter();
+    const list = this.aiLinkSuggestions();
+    if (f === 'all') return list;
+    if (f === 'matched') return list.filter(s => s.productId !== null);
+    if (f === 'none') return list.filter(s => s.productId === null);
+    return list.filter(s => s.confidence === f);
+  });
+
+  openAiLinkModal(): void {
+    this.isAiLinkModalOpen.set(true);
+  }
+
+  closeAiLinkModal(): void {
+    if (this.aiLinkRunning() || this.aiLinkApplying()) return;
+    this.isAiLinkModalOpen.set(false);
+  }
+
+  stopAiLink(): void {
+    this.aiLinkStopRequested = true;
+  }
+
+  async startAiLink(): Promise<void> {
+    this.aiLinkRunning.set(true);
+    this.aiLinkStopRequested = false;
+    this.aiLinkSuggestions.set([]);
+    this.aiLinkSelected.set(new Set());
+    this.aiLinkError.set(null);
+    this.aiLinkApplyResult.set(null);
+    this.aiLinkProgress.set(null);
+    let batch: number | null = 0;
+    try {
+      while (batch !== null && !this.aiLinkStopRequested) {
+        const response = await this.apiService.suggestShipmentProductLinks(batch);
+        if (!response.success || !response.data) {
+          this.aiLinkError.set(response.error || 'AI 建議失敗');
+          break;
+        }
+        const data = response.data;
+        this.aiLinkTotals.set({ groups: data.totalGroups, items: data.totalItems });
+        this.aiLinkSuggestions.update(list => [...list, ...data.suggestions]);
+        this.aiLinkSelected.update(set => {
+          const next = new Set(set);
+          for (const s of data.suggestions) if (s.productId !== null && s.confidence === 'high') next.add(s.key);
+          return next;
+        });
+        batch = data.nextBatch;
+        this.aiLinkProgress.set({ done: batch ?? data.totalBatches, total: data.totalBatches });
+      }
+    } catch (error) {
+      this.aiLinkError.set(this.httpErrorText(error, 'AI 建議失敗'));
+    } finally {
+      this.aiLinkRunning.set(false);
+    }
+  }
+
+  toggleAiLinkRow(key: string, checked: boolean): void {
+    this.aiLinkSelected.update(set => {
+      const next = new Set(set);
+      if (checked) next.add(key); else next.delete(key);
+      return next;
+    });
+  }
+
+  selectAiLinkVisible(checked: boolean): void {
+    this.aiLinkSelected.update(set => {
+      const next = new Set(set);
+      for (const s of this.aiLinkVisible()) {
+        if (s.productId === null) continue;
+        if (checked) next.add(s.key); else next.delete(s.key);
+      }
+      return next;
+    });
+  }
+
+  aiLinkConfidenceLabel(c: ShipmentAiLinkSuggestion['confidence']): string {
+    return c === 'high' ? '高' : c === 'medium' ? '中' : c === 'low' ? '低' : '-';
+  }
+
+  async applyAiLinks(): Promise<void> {
+    const chosen = this.aiLinkSuggestions().filter(s => s.productId !== null && this.aiLinkSelected().has(s.key));
+    if (chosen.length === 0) return;
+    const items = chosen.reduce((a, s) => a + s.itemCount, 0);
+    if (!confirm(`將把 ${chosen.length} 組品名（共 ${items} 筆進貨明細）寫上商品對應，確定套用？`)) return;
+    this.aiLinkApplying.set(true);
+    this.aiLinkError.set(null);
+    try {
+      let groups = 0;
+      let updated = 0;
+      for (let i = 0; i < chosen.length; i += 200) {
+        const part = chosen.slice(i, i + 200).map(s => ({
+          vendorId: s.vendorId, productType: s.productType, normalizedName: s.normalizedName, productId: s.productId as number,
+        }));
+        const response = await this.apiService.applyShipmentProductLinks(part);
+        if (!response.success || !response.data) {
+          throw new Error(response.error || '套用失敗');
+        }
+        groups += response.data.appliedGroups;
+        updated += response.data.updatedItems;
+      }
+      const appliedKeys = new Set(chosen.map(s => s.key));
+      this.aiLinkSuggestions.update(list => list.filter(s => !appliedKeys.has(s.key)));
+      this.aiLinkSelected.set(new Set());
+      this.aiLinkApplyResult.set(`已套用 ${groups} 組、更新 ${updated} 筆進貨明細`);
+      await this.loadShipments();
+    } catch (error) {
+      this.aiLinkError.set(this.httpErrorText(error, '套用失敗'));
+    } finally {
+      this.aiLinkApplying.set(false);
+    }
+  }
+
+  downloadAiLinkCsv(): void {
+    const header = ['廠商', '類型', '發票品名', '筆數', '單位', '最近單價', '最早日期', '最近日期', 'AI建議商品', '商品所屬廠商', '信心', '理由', '已勾選'];
+    const esc = (v: unknown) => {
+      const t = v === null || v === undefined ? '' : String(v);
+      return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+    };
+    const rows = this.aiLinkSuggestions().map(s => [
+      s.vendorName || '(無廠商)', s.productType === 'wine' ? '酒水' : '食材', s.itemName, s.itemCount, s.unit,
+      s.lastUnitPrice, s.firstDate, s.lastDate, s.productName || '找不到', s.productVendorName,
+      this.aiLinkConfidenceLabel(s.confidence), s.error ? `${s.reason}（${s.error}）` : s.reason,
+      this.aiLinkSelected().has(s.key) ? '是' : '',
+    ].map(esc).join(','));
+    const blob = new Blob(['\ufeff' + [header.join(','), ...rows].join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `AI商品對應建議-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  private httpErrorText(error: unknown, fallback: string): string {
+    if (error instanceof HttpErrorResponse) return error.error?.error || `${fallback}（HTTP ${error.status}）`;
+    return error instanceof Error ? error.message : fallback;
+  }
 }
