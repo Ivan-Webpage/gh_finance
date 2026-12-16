@@ -1,0 +1,1 @@
+var u="2026-12-01";function o(e){let n=/^(\d{4})-(\d{2})-(\d{2})/.exec(e||"");if(!n)return null;let r=new Date(Number(n[1]),Number(n[2])-1,Number(n[3]));return isNaN(r.getTime())?null:r}function t(e){return(e||"").slice(0,10)>=u?0:1}function l(e){let n=o(e);return!!n&&n.getDay()===t(e.slice(0,10))}function s(e){return t(e)===0?"\u9031\u65E5":"\u9031\u4E00"}export{l as a,s as b};
