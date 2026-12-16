@@ -337,14 +337,29 @@
                               <div class="text-xs text-gray-500">AI 原始辨識：「{{ row.aiVendorName || row.vendorName }}」</div>
                               <div class="flex items-center gap-1">
                                 <select
+                                  [ngModel]="pendingVendorCategoryFilter()[row.fileId] || ''"
+                                  (ngModelChange)="setPendingVendorCategory(row.fileId, $event)"
+                                  class="w-28 shrink-0 rounded-md border-gray-300 text-xs shadow-sm"
+                                  title="先選類別縮小廠商範圍"
+                                >
+                                  <option value="">全部類別</option>
+                                  @for(c of pendingVendorCategoryCounts(); track c.category) {
+                                    <option [value]="c.category">{{ c.category }}（{{ c.count }}）</option>
+                                  }
+                                </select>
+                                <select
                                   [ngModel]="pendingVendorSelectValue(row)"
                                   (ngModelChange)="onPendingVendorSelectChange(row, $event)"
                                   class="flex-1 rounded-md border-gray-300 text-xs shadow-sm"
                                 >
                                   <option [ngValue]="null">－ 請選擇廠商 －</option>
                                   <option [ngValue]="'__raw__'">不指定，直接用「{{ row.aiVendorName || row.vendorName }}」建立資料夾</option>
-                                  @for(v of pendingVendorOptions(); track vendorIdOf(v)) {
-                                    <option [ngValue]="vendorIdOf(v)">{{ v.vendor_name || v.name }}</option>
+                                  @for(g of pendingVendorGroups(row.fileId); track g.category) {
+                                    <optgroup [label]="g.category">
+                                      @for(v of g.vendors; track vendorIdOf(v)) {
+                                        <option [ngValue]="vendorIdOf(v)">{{ v.vendor_name || v.name }}</option>
+                                      }
+                                    </optgroup>
                                   }
                                 </select>
                                 <button type="button" (click)="openPendingVendorQuickAdd(row)" class="shrink-0 rounded-md border border-orange-200 px-2 py-1 text-xs text-orange-700 hover:bg-orange-100">+新增</button>

@@ -322,6 +322,43 @@ export class PurchaseOrdersComponent {
     return vendor.vendor_id !== undefined && vendor.vendor_id !== null ? Number(vendor.vendor_id) : null;
   }
 
+  /** 待確認列各自選的廠商類別篩選（key: fileId，'' = 全部類別） */
+  pendingVendorCategoryFilter = signal<Record<string, string>>({});
+
+  setPendingVendorCategory(fileId: string, category: string): void {
+    this.pendingVendorCategoryFilter.update(m => ({ ...m, [fileId]: category }));
+  }
+
+  /** 依類別分組的廠商（下拉用 optgroup 顯示）；有選類別就只列該類別 */
+  pendingVendorGroups(fileId: string): { category: string; vendors: Vendor[] }[] {
+    const filter = this.pendingVendorCategoryFilter()[fileId] || '';
+    const groups = new Map<string, Vendor[]>();
+    for (const v of this.pendingVendorOptions()) {
+      const cat = v.category || '未分類';
+      if (filter && cat !== filter) continue;
+      if (!groups.has(cat)) groups.set(cat, []);
+      groups.get(cat)!.push(v);
+    }
+    return [...groups.entries()]
+      .sort(([a], [b]) => (a === '未分類' ? 1 : b === '未分類' ? -1 : a.localeCompare(b, 'zh-Hant')))
+      .map(([category, vendors]) => ({
+        category,
+        vendors: vendors.sort((x, y) => (x.vendor_name || x.name || '').localeCompare(y.vendor_name || y.name || '', 'zh-Hant')),
+      }));
+  }
+
+  /** 篩選用的類別清單（含「未分類」），附每類廠商數 */
+  pendingVendorCategoryCounts = computed(() => {
+    const counts = new Map<string, number>();
+    for (const v of this.pendingVendorOptions()) {
+      const cat = v.category || '未分類';
+      counts.set(cat, (counts.get(cat) || 0) + 1);
+    }
+    return [...counts.entries()]
+      .sort(([a], [b]) => (a === '未分類' ? 1 : b === '未分類' ? -1 : a.localeCompare(b, 'zh-Hant')))
+      .map(([category, count]) => ({ category, count }));
+  });
+
   /** 待確認列的廠商下拉選單目前應該顯示的 value：真實廠商 id、`'__raw__'`（明確選擇不指定）、或 `null`（尚未選擇）。 */
   pendingVendorSelectValue(row: PurchaseOrderAiPendingRow): number | '__raw__' | null {
     if (row.vendorId !== null) return row.vendorId;
